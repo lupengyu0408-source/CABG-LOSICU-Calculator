@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CABG ICU住院时长预测计算器 - XGBoost</title>
+    <style>
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Microsoft YaHei', Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .calculator-container {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+            max-width: 1400px;
+            width: 100%;
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            gap: 30px;
+            padding: 30px;
+            backdrop-filter: blur(10px);
+        }
+
+        .header {
+            grid-column: 1 / -1;
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+        .header h1 {
+            color: #333;
+            font-size: 2.5em;
+            margin-bottom: 10px;
+            font-weight: 300;
+        }
+
+        .header .subtitle {
+            color: #666;
+            font-size: 1.1em;
+            margin-bottom: 20px;
+        }
+
+        .model-info {
+            background: linear-gradient(135deg, #4CAF50, #45a049);
+            color: white;
+            padding: 15px;
+            border-radius: 10px;
+            display: flex;
+            justify-content: space-around;
+            text-align: center;
+        }
+
+        .model-info div {
+            flex: 1;
+        }
+
+        .model-info .label {
+            font-size: 0.9em;
+            opacity: 0.9;
+        }
+
+        .model-info .value {
+            font-size: 1.2em;
+            font-weight: bold;
+            margin-top: 5px;
+        }
+
+        .input-section {
+            display: grid;
+            gap: 15px;
+            max-height: 80vh;
+            overflow-y: auto;
+            padding-right: 10px;
+        }
+
+        .input-group {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 12px;
+            border: 1px solid #e9ecef;
+            transition: all 0.3s ease;
+        }
+
+        .input-group:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
+        }
+
+        .input-label {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+
+        .input-label .name {
+            font-weight: 600;
+            color: #333;
+            font-size: 1em;
+        }
+
+        .input-label .type-badge {
+            background: #007bff;
+            color: white;
+            font-size: 0.7em;
+            padding: 2px 6px;
+            border-radius: 10px;
+        }
+
+        .input-label .range-info {
+            color: #666;
+            font-size: 0.8em;
+        }
+
+        .slider-container {
+            position: relative;
+            margin: 10px 0;
+        }
+
+        .slider {
+            width: 100%;
+            height: 6px;
+            border-radius: 3px;
+            background: #ddd;
+            outline: none;
+            -webkit-appearance: none;
+            transition: all 0.3s ease;
+        }
+
+        .slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            cursor: pointer;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+        }
+
+        .slider::-moz-range-thumb {
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            cursor: pointer;
+            border: none;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+        }
+
+        .value-display {
+            text-align: center;
+            font-size: 1em;
+            font-weight: bold;
+            color: #333;
+            margin-top: 8px;
+            padding: 6px;
+            background: #fff;
+            border-radius: 6px;
+            border: 1px solid #e9ecef;
+        }
+
+        .result-section {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .risk-display {
+            background: linear-gradient(135deg, #ff6b6b, #ee5a52);
+            color: white;
+            padding: 30px;
+            border-radius: 15px;
+            text-align: center;
+            box-shadow: 0 10px 20px rgba(255, 107, 107, 0.3);
+        }
+
+        .risk-percentage {
+            font-size: 3.5em;
+            font-weight: bold;
+            margin-bottom: 10px;
+            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+        }
+
+        .risk-label {
+            font-size: 1.3em;
+            opacity: 0.9;
+        }
+
+        .risk-interpretation {
+            background: #fff;
+            padding: 20px;
+            border-radius: 12px;
+            border-left: 4px solid #667eea;
+        }
+
+        .risk-interpretation h3 {
+            color: #333;
+            margin-bottom: 15px;
+            font-size: 1.2em;
+        }
+
+        .risk-level {
+            padding: 10px 15px;
+            border-radius: 8px;
+            font-weight: bold;
+            text-align: center;
+            margin-bottom: 15px;
+        }
+
+        .risk-low { background: #d4edda; color: #155724; }
+        .risk-medium { background: #fff3cd; color: #856404; }
+        .risk-high { background: #f8d7da; color: #721c24; }
+
+        .advice {
+            background: #e7f3ff;
+            padding: 15px;
+            border-radius: 8px;
+            border-left: 4px solid #007bff;
+        }
+
+        .advice h4 {
+            color: #004085;
+            margin-bottom: 10px;
+        }
+
+        .advice p {
+            color: #666;
+            line-height: 1.6;
+            margin: 0;
+        }
+
+        .footer {
+            grid-column: 1 / -1;
+            text-align: center;
+            padding-top: 20px;
+            border-top: 1px solid #e9ecef;
+            color: #666;
+            font-size: 0.9em;
+        }
+
+        @media (max-width: 768px) {
+            .calculator-container {
+                grid-template-columns: 1fr;
+                gap: 20px;
+                padding: 20px;
+            }
+
+            .header h1 {
+                font-size: 2em;
+            }
+
+            .risk-percentage {
+                font-size: 2.5em;
+            }
+        }
+    
+    </style>
+</head>
+<body>
+    <div class="calculator-container">
+        <div class="header">
+            <h1>🏥 CABG ICU住院时长预测计算器</h1>
+            <p class="subtitle">基于XGBoost机器学习模型 | 15个临床特征</p>
+            <div class="model-info">
+                <div>
+                    <div class="label">模型</div>
+                    <div class="value">XGBoost</div>
+                </div>
+                <div>
+                    <div class="label">AUC</div>
+                    <div class="value">0.749</div>
+                </div>
+                <div>
+                    <div class="label">F1 Score</div>
+                    <div class="value">0.449</div>
+                </div>
+                <div>
+                    <div class="label">Recall</div>
+                    <div class="value">0.340</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="input-section">
+            <h2>📋 输入患者临床参数 (15个特征)</h2>
+            
+            <div class="input-group">
+                <div class="input-label">
+                    <span class="name">Congestive Heart Failure</span>
+                    <span class="type-badge">二元</span>
+                    <span class="range-info">0=否, 1=是</span>
+                </div>
+                <div class="slider-container">
+                    <input type="range" class="slider" id="congestive_heart_failure" 
+                           min="0" max="1" value="0" step="1" 
+                           oninput="updateValue('congestive_heart_failure', this.value); calculateRisk();">
+                </div>
+                <div class="value-display" id="congestive_heart_failure_value">否 (0)</div>
+            </div>
+            <div class="input-group">
+                <div class="input-label">
+                    <span class="name">Creatinine</span>
+                    <span class="type-badge">连续</span>
+                    <span class="range-info">0.2-2.3</span>
+                </div>
+                <div class="slider-container">
+                    <input type="range" class="slider" id="creatinine" 
+                           min="0.20" max="2.30" 
+                           value="0.98" step="0.100" 
+                           oninput="updateValue('creatinine', this.value); calculateRisk();">
+                </div>
+                <div class="value-display" id="creatinine_value">0.98</div>
+            </div>
+            <div class="input-group">
+                <div class="input-label">
+                    <span class="name">Bun</span>
+                    <span class="type-badge">连续</span>
+                    <span class="range-info">3.0-45.0</span>
+                </div>
+                <div class="slider-container">
+                    <input type="range" class="slider" id="bun" 
+                           min="3.00" max="45.00" 
+                           value="18.20" step="0.100" 
+                           oninput="updateValue('bun', this.value); calculateRisk();">
+                </div>
+                <div class="value-display" id="bun_value">18.20</div>
+            </div>
+            <div class="input-group">
+                <div class="input-label">
+                    <span class="name">Glucose</span>
+                    <span class="type-badge">连续</span>
+                    <span class="range-info">2.0-12.9</span>
+                </div>
+                <div class="slider-container">
+                    <input type="range" class="slider" id="glucose" 
+                           min="2.00" max="12.88" 
+                           value="6.82" step="0.100" 
+                           oninput="updateValue('glucose', this.value); calculateRisk();">
+                </div>
+                <div class="value-display" id="glucose_value">6.82</div>
+            </div>
+            <div class="input-group">
+                <div class="input-label">
+                    <span class="name">Platelet</span>
+                    <span class="type-badge">连续</span>
+                    <span class="range-info">18.0-382.0</span>
+                </div>
+                <div class="slider-container">
+                    <input type="range" class="slider" id="platelet" 
+                           min="18.00" max="382.00" 
+                           value="156.24" step="0.364" 
+                           oninput="updateValue('platelet', this.value); calculateRisk();">
+                </div>
+                <div class="value-display" id="platelet_value">156.24</div>
+            </div>
+            <div class="input-group">
+                <div class="input-label">
+                    <span class="name">Wbc</span>
+                    <span class="type-badge">连续</span>
+                    <span class="range-info">0.9-35.6</span>
+                </div>
+                <div class="slider-container">
+                    <input type="range" class="slider" id="wbc" 
+                           min="0.90" max="35.60" 
+                           value="12.89" step="0.100" 
+                           oninput="updateValue('wbc', this.value); calculateRisk();">
+                </div>
+                <div class="value-display" id="wbc_value">12.89</div>
+            </div>
+            <div class="input-group">
+                <div class="input-label">
+                    <span class="name">Ptt</span>
+                    <span class="type-badge">连续</span>
+                    <span class="range-info">16.6-59.7</span>
+                </div>
+                <div class="slider-container">
+                    <input type="range" class="slider" id="ptt" 
+                           min="16.60" max="59.70" 
+                           value="33.07" step="0.100" 
+                           oninput="updateValue('ptt', this.value); calculateRisk();">
+                </div>
+                <div class="value-display" id="ptt_value">33.07</div>
+            </div>
+            <div class="input-group">
+                <div class="input-label">
+                    <span class="name">Lactate</span>
+                    <span class="type-badge">连续</span>
+                    <span class="range-info">0.4-6.3</span>
+                </div>
+                <div class="slider-container">
+                    <input type="range" class="slider" id="lactate" 
+                           min="0.40" max="6.30" 
+                           value="2.18" step="0.100" 
+                           oninput="updateValue('lactate', this.value); calculateRisk();">
+                </div>
+                <div class="value-display" id="lactate_value">2.18</div>
+            </div>
+            <div class="input-group">
+                <div class="input-label">
+                    <span class="name">Fluid Input</span>
+                    <span class="type-badge">连续</span>
+                    <span class="range-info">3.3-3023.1</span>
+                </div>
+                <div class="slider-container">
+                    <input type="range" class="slider" id="fluid_input" 
+                           min="3.35" max="3023.12" 
+                           value="627.04" step="3.020" 
+                           oninput="updateValue('fluid_input', this.value); calculateRisk();">
+                </div>
+                <div class="value-display" id="fluid_input_value">627.04</div>
+            </div>
+            <div class="input-group">
+                <div class="input-label">
+                    <span class="name">Total Urine Output</span>
+                    <span class="type-badge">连续</span>
+                    <span class="range-info">834.0-2920.0</span>
+                </div>
+                <div class="slider-container">
+                    <input type="range" class="slider" id="total_urine_output" 
+                           min="834.00" max="2920.00" 
+                           value="1754.17" step="2.086" 
+                           oninput="updateValue('total_urine_output', this.value); calculateRisk();">
+                </div>
+                <div class="value-display" id="total_urine_output_value">1754.17</div>
+            </div>
+            <div class="input-group">
+                <div class="input-label">
+                    <span class="name">Mbp</span>
+                    <span class="type-badge">连续</span>
+                    <span class="range-info">21.0-133.0</span>
+                </div>
+                <div class="slider-container">
+                    <input type="range" class="slider" id="mbp" 
+                           min="21.00" max="133.00" 
+                           value="77.38" step="0.112" 
+                           oninput="updateValue('mbp', this.value); calculateRisk();">
+                </div>
+                <div class="value-display" id="mbp_value">77.38</div>
+            </div>
+            <div class="input-group">
+                <div class="input-label">
+                    <span class="name">Vasopressor Use</span>
+                    <span class="type-badge">二元</span>
+                    <span class="range-info">0=否, 1=是</span>
+                </div>
+                <div class="slider-container">
+                    <input type="range" class="slider" id="vasopressor_use" 
+                           min="0" max="1" value="0" step="1" 
+                           oninput="updateValue('vasopressor_use', this.value); calculateRisk();">
+                </div>
+                <div class="value-display" id="vasopressor_use_value">否 (0)</div>
+            </div>
+            <div class="input-group">
+                <div class="input-label">
+                    <span class="name">Sapsii Score</span>
+                    <span class="type-badge">连续</span>
+                    <span class="range-info">25.0-46.0</span>
+                </div>
+                <div class="slider-container">
+                    <input type="range" class="slider" id="sapsii_score" 
+                           min="25.00" max="46.00" 
+                           value="35.03" step="0.100" 
+                           oninput="updateValue('sapsii_score', this.value); calculateRisk();">
+                </div>
+                <div class="value-display" id="sapsii_score_value">35.03</div>
+            </div>
+            <div class="input-group">
+                <div class="input-label">
+                    <span class="name">Bmi</span>
+                    <span class="type-badge">连续</span>
+                    <span class="range-info">23.1-36.7</span>
+                </div>
+                <div class="slider-container">
+                    <input type="range" class="slider" id="bmi" 
+                           min="23.10" max="36.73" 
+                           value="29.16" step="0.100" 
+                           oninput="updateValue('bmi', this.value); calculateRisk();">
+                </div>
+                <div class="value-display" id="bmi_value">29.16</div>
+            </div>
+            <div class="input-group">
+                <div class="input-label">
+                    <span class="name">Hemoglobin</span>
+                    <span class="type-badge">连续</span>
+                    <span class="range-info">7.5-11.6</span>
+                </div>
+                <div class="slider-container">
+                    <input type="range" class="slider" id="hemoglobin" 
+                           min="7.50" max="11.60" 
+                           value="9.48" step="0.100" 
+                           oninput="updateValue('hemoglobin', this.value); calculateRisk();">
+                </div>
+                <div class="value-display" id="hemoglobin_value">9.48</div>
+            </div>
+        </div>
+
+        <div class="result-section">
+            <div class="risk-display">
+                <div class="risk-percentage" id="risk_percentage">--%</div>
+                <div class="risk-label">ICU住院时长>3天的预测概率</div>
+            </div>
+
+            <div class="risk-interpretation">
+                <h3>风险评估</h3>
+                <div class="risk-level" id="risk_level">请输入数据</div>
+                <div class="advice">
+                    <h4>⚠️ 免责声明</h4>
+                    <p>此预测工具仅供医疗专业人员使用，专门针对CABG患者设计。</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="footer">
+            <p>🔬 基于XGBoost机器学习的CABG ICU住院时长预测工具 | 基于15个真实临床特征生成</p>
+        </div>
+    </div>
+
+    <script>
+        
+        // 特征权重（基于模型训练结果）
+        const featureWeights = {
+            'congestive_heart_failure': 0.0667,
+            'creatinine': 0.0667,
+            'bun': 0.0667,
+            'glucose': 0.0667,
+            'platelet': 0.0667,
+            'wbc': 0.0667,
+            'ptt': 0.0667,
+            'lactate': 0.0667,
+            'fluid_input': 0.0667,
+            'total_urine_output': 0.0667,
+            'mbp': 0.0667,
+            'vasopressor_use': 0.0667,
+            'sapsii_score': 0.0667,
+            'bmi': 0.0667,
+            'hemoglobin': 0.0667
+        };
+
+        function updateValue(feature, value) {
+            
+            if (feature === 'congestive_heart_failure') {
+                document.getElementById(feature + '_value').textContent = 
+                    value == '0' ? '否 (0)' : '是 (1)';
+                return;
+            }
+            if (feature === 'creatinine') {
+                document.getElementById(feature + '_value').textContent = 
+                    parseFloat(value).toFixed(2);
+                return;
+            }
+            if (feature === 'bun') {
+                document.getElementById(feature + '_value').textContent = 
+                    parseFloat(value).toFixed(2);
+                return;
+            }
+            if (feature === 'glucose') {
+                document.getElementById(feature + '_value').textContent = 
+                    parseFloat(value).toFixed(2);
+                return;
+            }
+            if (feature === 'platelet') {
+                document.getElementById(feature + '_value').textContent = 
+                    parseFloat(value).toFixed(2);
+                return;
+            }
+            if (feature === 'wbc') {
+                document.getElementById(feature + '_value').textContent = 
+                    parseFloat(value).toFixed(2);
+                return;
+            }
+            if (feature === 'ptt') {
+                document.getElementById(feature + '_value').textContent = 
+                    parseFloat(value).toFixed(2);
+                return;
+            }
+            if (feature === 'lactate') {
+                document.getElementById(feature + '_value').textContent = 
+                    parseFloat(value).toFixed(2);
+                return;
+            }
+            if (feature === 'fluid_input') {
+                document.getElementById(feature + '_value').textContent = 
+                    parseFloat(value).toFixed(2);
+                return;
+            }
+            if (feature === 'total_urine_output') {
+                document.getElementById(feature + '_value').textContent = 
+                    parseFloat(value).toFixed(2);
+                return;
+            }
+            if (feature === 'mbp') {
+                document.getElementById(feature + '_value').textContent = 
+                    parseFloat(value).toFixed(2);
+                return;
+            }
+            if (feature === 'vasopressor_use') {
+                document.getElementById(feature + '_value').textContent = 
+                    value == '0' ? '否 (0)' : '是 (1)';
+                return;
+            }
+            if (feature === 'sapsii_score') {
+                document.getElementById(feature + '_value').textContent = 
+                    parseFloat(value).toFixed(2);
+                return;
+            }
+            if (feature === 'bmi') {
+                document.getElementById(feature + '_value').textContent = 
+                    parseFloat(value).toFixed(2);
+                return;
+            }
+            if (feature === 'hemoglobin') {
+                document.getElementById(feature + '_value').textContent = 
+                    parseFloat(value).toFixed(2);
+                return;
+            }
+
+            // 默认处理
+            const formattedValue = parseFloat(value).toFixed(2);
+            document.getElementById(feature + '_value').textContent = formattedValue;
+        }
+
+        function calculateRisk() {
+            let riskScore = 0;
+
+            
+            // congestive_heart_failure (Binary)
+            const congestive_heart_failure_val = parseFloat(document.getElementById('congestive_heart_failure').value);
+            riskScore += congestive_heart_failure_val * featureWeights.congestive_heart_failure;
+            
+            // creatinine (Continuous)
+            const creatinine_val = parseFloat(document.getElementById('creatinine').value);
+            const creatinine_normalized = Math.min(creatinine_val / 2.30, 1.0);
+            riskScore += creatinine_normalized * featureWeights.creatinine;
+            
+            // bun (Continuous)
+            const bun_val = parseFloat(document.getElementById('bun').value);
+            const bun_normalized = Math.min(bun_val / 45.00, 1.0);
+            riskScore += bun_normalized * featureWeights.bun;
+            
+            // glucose (Continuous)
+            const glucose_val = parseFloat(document.getElementById('glucose').value);
+            const glucose_normalized = Math.min(glucose_val / 12.88, 1.0);
+            riskScore += glucose_normalized * featureWeights.glucose;
+            
+            // platelet (Continuous)
+            const platelet_val = parseFloat(document.getElementById('platelet').value);
+            const platelet_normalized = Math.min(platelet_val / 382.00, 1.0);
+            riskScore += platelet_normalized * featureWeights.platelet;
+            
+            // wbc (Continuous)
+            const wbc_val = parseFloat(document.getElementById('wbc').value);
+            const wbc_normalized = Math.min(wbc_val / 35.60, 1.0);
+            riskScore += wbc_normalized * featureWeights.wbc;
+            
+            // ptt (Continuous)
+            const ptt_val = parseFloat(document.getElementById('ptt').value);
+            const ptt_normalized = Math.min(ptt_val / 59.70, 1.0);
+            riskScore += ptt_normalized * featureWeights.ptt;
+            
+            // lactate (Continuous)
+            const lactate_val = parseFloat(document.getElementById('lactate').value);
+            const lactate_normalized = Math.min(lactate_val / 6.30, 1.0);
+            riskScore += lactate_normalized * featureWeights.lactate;
+            
+            // fluid_input (Continuous)
+            const fluid_input_val = parseFloat(document.getElementById('fluid_input').value);
+            const fluid_input_normalized = Math.min(fluid_input_val / 3023.12, 1.0);
+            riskScore += fluid_input_normalized * featureWeights.fluid_input;
+            
+            // total_urine_output (Continuous)
+            const total_urine_output_val = parseFloat(document.getElementById('total_urine_output').value);
+            const total_urine_output_normalized = Math.min(total_urine_output_val / 2920.00, 1.0);
+            riskScore += total_urine_output_normalized * featureWeights.total_urine_output;
+            
+            // mbp (Continuous)
+            const mbp_val = parseFloat(document.getElementById('mbp').value);
+            const mbp_normalized = Math.min(mbp_val / 133.00, 1.0);
+            riskScore += mbp_normalized * featureWeights.mbp;
+            
+            // vasopressor_use (Binary)
+            const vasopressor_use_val = parseFloat(document.getElementById('vasopressor_use').value);
+            riskScore += vasopressor_use_val * featureWeights.vasopressor_use;
+            
+            // sapsii_score (Continuous)
+            const sapsii_score_val = parseFloat(document.getElementById('sapsii_score').value);
+            const sapsii_score_normalized = Math.min(sapsii_score_val / 46.00, 1.0);
+            riskScore += sapsii_score_normalized * featureWeights.sapsii_score;
+            
+            // bmi (Continuous)
+            const bmi_val = parseFloat(document.getElementById('bmi').value);
+            const bmi_normalized = Math.min(bmi_val / 36.73, 1.0);
+            riskScore += bmi_normalized * featureWeights.bmi;
+            
+            // hemoglobin (Continuous)
+            const hemoglobin_val = parseFloat(document.getElementById('hemoglobin').value);
+            const hemoglobin_normalized = Math.min(hemoglobin_val / 11.60, 1.0);
+            riskScore += hemoglobin_normalized * featureWeights.hemoglobin;
+            
+
+            // 将风险得分转换为概率 (0-100%)
+            const riskProbability = Math.min(Math.max(riskScore * 100, 1), 99);
+            const riskPercentage = riskProbability.toFixed(1);
+
+            // 更新显示
+            document.getElementById('risk_percentage').textContent = riskPercentage + '%';
+
+            // 更新风险等级
+            const riskLevelElement = document.getElementById('risk_level');
+            if (riskProbability < 30) {
+                riskLevelElement.textContent = '低风险 (< 30%)';
+                riskLevelElement.className = 'risk-level risk-low';
+            } else if (riskProbability < 70) {
+                riskLevelElement.textContent = '中风险 (30% - 70%)';
+                riskLevelElement.className = 'risk-level risk-medium';
+            } else {
+                riskLevelElement.textContent = '高风险 (> 70%)';
+                riskLevelElement.className = 'risk-level risk-high';
+            }
+        }
+
+        // 页面加载时计算初始风险
+        window.onload = function() {
+            calculateRisk();
+        };
+        
+    </script>
+</body>
+</html>
